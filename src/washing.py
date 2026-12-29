@@ -18,8 +18,14 @@ LED_PIN = const(34)
 INT_PIN = const(17)
 BATTERY_EN_PIN = 14
 BATTERY_PIN = 10
-DELAY_BEFORE_NOTIFICATION = 35  # 35 mins
+DELAY_BEFORE_NOTIFICATION = 1  # 35 mins
 DAILY_SLEEP_MS = 24 * 60 * 60 * 1000  # 24 hours
+
+# LED colours for each wake state: (R, G, B, brightness)
+COLOUR_RESET = (0, 64, 0, 1)         # reset / code-push window
+COLOUR_VIBRATION = (0, 0, 255, 1)       # woke due to accelerometer interrupt
+COLOUR_NOTIFICATION = (64, 0, 64, 1)    # woke due to notification timer
+COLOUR_DAILY_REPORT = (255, 0, 0, 1)    # woke due to daily battery-report timer
 
 # Flag file that lives on the board's flash filesystem.
 # Written before a 35-min notification sleep; checked on timer wake to
@@ -48,27 +54,48 @@ def _pending_notification_clear():
         pass
 
 
-def do_connect():
-    wlan = network.WLAN(network.STA_IF)
-    wlan.active(True)
-    if not wlan.isconnected():
-        print(f'Connecting to {secrets.WIFI_SSID}')
-        wlan.connect(secrets.WIFI_SSID, secrets.WIFI_PASSWORD)
-        loop = 0
-        while not wlan.isconnected():
-            print(f'Connecting... {loop}')
-            time.sleep(0.5)
-            loop += 1
-    print('network config:', wlan.ifconfig())
-
-
 class WashingMachine:
 
     def __init__(self):
         self.led = Pin(LED_PIN, mode=Pin.OUT)
-        self.led.on()
+        self.pixel = neopixel.NeoPixel(Pin(RGB_LED_PIN), 1)
+        self.colour = None
         self.lis3dh = Lis3dh()
         self.settings_file = 'settings.json'
+
+    def set_colour(self, colour):
+        self.colour = colour
+        self.show_colour()
+
+    def show_colour(self):
+        self.led.on()
+        self.pixel[0] = self.colour
+        self.pixel.write()
+
+    def turn_off_led(self):
+        self.led.off()
+        self.pixel[0] = (0, 0, 0, 0)
+        self.pixel.write()
+
+    def flash_colour(self):
+        self.show_colour()
+        time.sleep(0.05)
+        self.turn_off_led()
+        time.sleep(0.45)
+
+    def do_connect(self):
+        wlan = network.WLAN(network.STA_IF)
+        wlan.active(True)
+        if not wlan.isconnected():
+            print(f'Connecting to {secrets.WIFI_SSID}')
+            wlan.connect(secrets.WIFI_SSID, secrets.WIFI_PASSWORD)
+            loop = 0
+            while not wlan.isconnected():
+                self.flash_colour()
+                print(f'Connecting... {loop}')
+                loop += 1
+        self.show_colour()
+        print('network config:', wlan.ifconfig())
 
     def load_settings(self):
         try:
@@ -88,7 +115,7 @@ class WashingMachine:
         self.lis3dh.get_accel()
 
     def send_notification(self, pct, voltage):
-        do_connect()
+        self.do_connect()
         print('Sending notification...')
         result = ntfy.send_message(f'Washing done. Please hang your clothes to dry now. (battery {pct:.2f}%)')
         print(result)
@@ -97,7 +124,7 @@ class WashingMachine:
         if not homeassistant.is_configured():
             print('Home Assistant not configured (HA_URL and HA_TOKEN must both be set)')
             return
-        do_connect()
+        self.do_connect()
         print('Reporting battery to Home Assistant...')
         try:
             homeassistant.report_battery(pct, voltage)
@@ -108,7 +135,7 @@ class WashingMachine:
         if not homeassistant.is_configured():
             print('Home Assistant not configured (HA_URL and HA_TOKEN must both be set)')
             return
-        do_connect()
+        self.do_connect()
         print('Reporting wash event to Home Assistant...')
         try:
             homeassistant.report_wash_event()
@@ -124,32 +151,16 @@ class WashingMachine:
         self.sleep(DAILY_SLEEP_MS)  # Max 24h — pin interrupt wakes sooner
 
     def sleep(self, time=None):
-        self.led.off()
+        self.turn_off_led()
         print('Going to sleep')
         if time is not None:
             machine.deepsleep(time)
         else:
             machine.deepsleep()
 
-    def blink(self, times):
-        Pin(LED_PIN, Pin.OUT).on()
-
-        pixel = neopixel.NeoPixel(Pin(RGB_LED_PIN), 1)
-        pixel[0] = (0, 0, 255, 1)
-        pixel.write()
-
-        for _ in range(times):
-            self.led.on()
-            pixel[0] = (0, 0, 255, 1)
-            pixel.write()
-            time.sleep(0.05)
-            self.led.off()
-            time.sleep(0.3)
-
     def start(self):
 
         print('Device woke')
-        self.blink(1)
 
         # Acquire the battery level now but only print it later when it's more likely that the serial output
         # is being followed
@@ -159,9 +170,9 @@ class WashingMachine:
 
         print('Got wake reason: ', reason)
         if reason == machine.TIMER_WAKE:
-            self.blink(1)
             if _pending_notification_set():
                 # 35-min notification timer after vibration detected
+                self.set_colour(COLOUR_NOTIFICATION)
                 print('Woke due to notification timer')
                 print('Sending notification')
                 self.send_notification(pct, voltage)
@@ -169,14 +180,18 @@ class WashingMachine:
                 _pending_notification_clear()
             else:
                 # Daily battery-report timer (24h elapsed with no vibration)
+                self.set_colour(COLOUR_DAILY_REPORT)
                 print('Woke due to daily timer')
         elif reason == machine.PIN_WAKE:
-            self.blink(2)
+            self.set_colour(COLOUR_VIBRATION)
+            for _ in range(3):
+                self.flash_colour()
             print('Woke due to interrupt')
             _pending_notification_write()
             print('Going to deepsleep')
             self.sleep_before_notification()
         else:
+            self.set_colour(COLOUR_RESET)
             print('Waiting 15 seconds for a new code push')
             # Loop required so that we can push new code
             # You need to reset (press the button) to get to this part
