@@ -4,7 +4,7 @@ from machine import Pin
 from micropython import const
 import esp32
 from lis3dh import Lis3dh
-import telegram
+import ntfy
 import network
 import secrets
 import json
@@ -84,39 +84,15 @@ class WashingMachine:
             self.lis3dh.set_sensitivity(sensitivity)
             self.lis3dh.set_duration(duration)
 
-    def save_settings(self, sensitivity, duration):
-        settings = {'sensitivity': sensitivity, 'duration': duration}
-        with open('settings.json', 'w') as f:
-            json.dump(settings, f)
-        self.load_settings()
-
     def print_accel(self):
         self.lis3dh.get_accel()
-
-    def check_new_params(self):
-        do_connect()
-        messages = telegram.get_messages()
-
-        print('Got messages: ', messages)
-        if messages.get('result'):
-            last_message = messages['result'][-1]['message']
-
-            print('Last message:', last_message)
-            text = last_message['text']
-            import re
-            pattern = re.compile('/set ([0-9]+) ([0-9]+)')
-            match = pattern.match(text)
-            if match:
-                sensitivity = int(match.group(1))
-                duration = int(match.group(2))
-                self.save_settings(sensitivity, duration)
 
     def send_notification(self):
         do_connect()
         print('Sending notification...')
         adc, pct, voltage = battery.get_battery_percentage()
         print('Battery:', pct)
-        result = telegram.send_message(f'Washing done! Battery {pct:.2f}% ({voltage:.2f}V)')
+        result = ntfy.send_message(f'Washing done! Battery {pct:.2f}% ({voltage:.2f}V)')
         print(result)
 
     def report_battery_to_ha(self):
@@ -180,8 +156,6 @@ class WashingMachine:
             if _pending_notification_set():
                 # 35-min notification timer after vibration detected
                 print('Woke due to notification timer')
-                print('Checking for new params')
-                self.check_new_params()
                 print('Sending notification')
                 self.send_notification()
                 self.report_wash_event_to_ha()
