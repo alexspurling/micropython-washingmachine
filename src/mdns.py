@@ -76,18 +76,19 @@ def _parse_mdns_response(data):
         a_record_ip = None
 
         while offset + 12 <= len(data):
-            # Name (could be compressed with pointer 0xC0XX)
-            if data[offset] & 0xC0 == 0xC0:
-                offset += 2
-            else:
-                while offset < len(data):
-                    length = data[offset]
-                    if length == 0:
-                        offset += 1
-                        break
-                    offset += length + 1
-                else:
+            # Name (may start with labels and end in a 0xC0XX compression pointer,
+            # or be a bare pointer)
+            while offset < len(data):
+                length = data[offset]
+                if length == 0:
+                    offset += 1
                     break
+                if length & 0xC0 == 0xC0:
+                    offset += 2
+                    break
+                offset += length + 1
+            else:
+                break
 
             if offset + 10 > len(data):
                 break
