@@ -87,22 +87,19 @@ class WashingMachine:
     def print_accel(self):
         self.lis3dh.get_accel()
 
-    def send_notification(self):
+    def send_notification(self, pct, voltage):
         do_connect()
         print('Sending notification...')
-        adc, pct, voltage = battery.get_battery_percentage()
-        print('Battery:', pct)
         result = ntfy.send_message(f'Washing done. Please hang your clothes to dry now. (battery {pct:.2f}%)')
         print(result)
 
-    def report_battery_to_ha(self):
+    def report_battery_to_ha(self, pct, voltage):
         if not homeassistant.is_configured():
             print('Home Assistant not configured (HA_URL and HA_TOKEN must both be set)')
             return
         do_connect()
         print('Reporting battery to Home Assistant...')
         try:
-            adc_value, pct, voltage = battery.get_battery_percentage()
             homeassistant.report_battery(pct, voltage)
         except Exception as e:
             print('Failed to report battery to HA:', e)
@@ -141,7 +138,7 @@ class WashingMachine:
         pixel[0] = (0, 0, 255, 1)
         pixel.write()
 
-        for i in range(times):
+        for _ in range(times):
             self.led.on()
             pixel[0] = (0, 0, 255, 1)
             pixel.write()
@@ -154,6 +151,10 @@ class WashingMachine:
         print('Device woke')
         self.blink(1)
 
+        # Acquire the battery level now but only print it later when it's more likely that the serial output
+        # is being followed
+        adc_value, pct, voltage = battery.get_battery_percentage()
+
         reason = machine.wake_reason()
 
         print('Got wake reason: ', reason)
@@ -163,7 +164,7 @@ class WashingMachine:
                 # 35-min notification timer after vibration detected
                 print('Woke due to notification timer')
                 print('Sending notification')
-                self.send_notification()
+                self.send_notification(pct, voltage)
                 self.report_wash_event_to_ha()
                 _pending_notification_clear()
             else:
@@ -183,11 +184,11 @@ class WashingMachine:
                 print(i)
                 time.sleep(1)
 
+        print(f'Battery adc: {adc_value}, pct: {pct:.2f}%, voltage: {voltage:.2f}v')
+        self.report_battery_to_ha(pct, voltage)
+
         print('Loading accelerometer settings before going to sleep')
         self.load_settings()
-
-        print('Checking if we should report battery to Home Assistant')
-        self.report_battery_to_ha()
 
         print('Going to deepsleep')
         self.wait_for_next_wake()
