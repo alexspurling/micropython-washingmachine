@@ -92,7 +92,7 @@ class WashingMachine:
         print('Sending notification...')
         adc, pct, voltage = battery.get_battery_percentage()
         print('Battery:', pct)
-        result = ntfy.send_message(f'Washing done! Battery {pct:.2f}% ({voltage:.2f}V)')
+        result = ntfy.send_message(f'Washing done. Please hang your clothes to dry now. (battery {pct:.2f}%)')
         print(result)
 
     def report_battery_to_ha(self):
