@@ -96,6 +96,9 @@ class WashingMachine:
         print(result)
 
     def report_battery_to_ha(self):
+        if not homeassistant.is_configured():
+            print('Home Assistant not configured (HA_URL and HA_TOKEN must both be set)')
+            return
         do_connect()
         print('Reporting battery to Home Assistant...')
         try:
@@ -105,6 +108,9 @@ class WashingMachine:
             print('Failed to report battery to HA:', e)
 
     def report_wash_event_to_ha(self):
+        if not homeassistant.is_configured():
+            print('Home Assistant not configured (HA_URL and HA_TOKEN must both be set)')
+            return
         do_connect()
         print('Reporting wash event to Home Assistant...')
         try:
@@ -170,7 +176,7 @@ class WashingMachine:
             print('Going to deepsleep')
             self.sleep_before_notification()
         else:
-            print('Sleeping for 30 seconds')
+            print('Waiting 15 seconds for a new code push')
             # Loop required so that we can push new code
             # You need to reset (press the button) to get to this part
             for i in range(0, 15):
@@ -180,7 +186,7 @@ class WashingMachine:
         print('Loading accelerometer settings before going to sleep')
         self.load_settings()
 
-        print('Reporting battery to Home Assistant')
+        print('Checking if we should report battery to Home Assistant')
         self.report_battery_to_ha()
 
         print('Going to deepsleep')

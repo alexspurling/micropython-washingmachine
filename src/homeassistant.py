@@ -16,10 +16,23 @@ _WASH_EVENT = 'event.wakeboard_wash'
 _DISCOVERED = None  # cached (hostname, ip, port)
 
 
+def is_configured():
+    """Return True only when both HA_URL and HA_TOKEN are set in secrets."""
+    return bool(getattr(secrets, 'HA_URL', None)) and bool(getattr(secrets, 'HA_TOKEN', None))
+
+
 def _discover_ha():
     global _DISCOVERED
     if _DISCOVERED is not None:
         return _DISCOVERED
+
+    # Require both HA_URL and HA_TOKEN; otherwise don't probe the network at all.
+    if not is_configured():
+        print('Home Assistant not configured (HA_URL and HA_TOKEN must both be set)')
+        return None
+
+    ha_url = getattr(secrets, 'HA_URL', None)
+    ha_token = getattr(secrets, 'HA_TOKEN', None)
 
     print('Discovering Home Assistant via mDNS...')
     result = mdns.discover(timeout_sec=3)
@@ -31,15 +44,9 @@ def _discover_ha():
         return result
 
     # Fall back to configured URL
-    url = getattr(secrets, 'HA_URL', None)
-    if url:
-        print('Using configured HA_URL:', url)
-        _DISCOVERED = (None, None, None)  # prevent re-try
-        return (None, url, None)
-
-    print('No Home Assistant found (mDNS failed, HA_URL not set)')
-    _DISCOVERED = (None, None, None)
-    return None
+    print('Using configured HA_URL:', ha_url)
+    _DISCOVERED = (None, None, None)  # prevent re-try
+    return None, ha_url, None
 
 
 def report_battery(battery_percentage, battery_voltage):
@@ -70,11 +77,7 @@ def report_battery(battery_percentage, battery_voltage):
         },
     }
 
-    # Use Bearer token if configured
-    auth = None
-    token = getattr(secrets, 'HA_TOKEN', None)
-    if token:
-        auth = MicroWebCli.AuthToken(token)
+    auth = MicroWebCli.AuthToken(getattr(secrets, 'HA_TOKEN', None))
 
     try:
         result = MicroWebCli.JSONRequest(url, data, auth=auth)
@@ -114,10 +117,7 @@ def report_wash_event():
         'event_type': 'wash_cycle_completed',
     }
 
-    auth = None
-    token = getattr(secrets, 'HA_TOKEN', None)
-    if token:
-        auth = MicroWebCli.AuthToken(token)
+    auth = MicroWebCli.AuthToken(getattr(secrets, 'HA_TOKEN', None))
 
     try:
         result = MicroWebCli.JSONRequest(url, data, auth=auth)
