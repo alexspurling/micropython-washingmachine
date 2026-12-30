@@ -18,8 +18,9 @@ LED_PIN = const(34)
 INT_PIN = const(17)
 BATTERY_EN_PIN = 14
 BATTERY_PIN = 10
-DELAY_BEFORE_NOTIFICATION = 1  # 35 mins
+DELAY_BEFORE_NOTIFICATION = 35  # 35 mins
 DAILY_SLEEP_MS = 24 * 60 * 60 * 1000  # 24 hours
+WIFI_CONNECT_ATTEMPTS = 60  # give up connecting to WiFi after around 30s
 
 # LED colours for each wake state: (R, G, B, brightness)
 COLOUR_RESET = (0, 64, 0, 1)         # reset / code-push window
@@ -91,11 +92,15 @@ class WashingMachine:
             wlan.connect(secrets.WIFI_SSID, secrets.WIFI_PASSWORD)
             loop = 0
             while not wlan.isconnected():
+                if loop >= WIFI_CONNECT_ATTEMPTS:
+                    print('Failed to connect to WiFi, giving up')
+                    return False
                 self.flash_colour()
                 print(f'Connecting... {loop}')
                 loop += 1
         self.show_colour()
         print('network config:', wlan.ifconfig())
+        return True
 
     def load_settings(self):
         try:
@@ -115,7 +120,9 @@ class WashingMachine:
         self.lis3dh.get_accel()
 
     def send_notification(self, pct, voltage):
-        self.do_connect()
+        if not self.do_connect():
+            print('Skipping notification: WiFi not connected')
+            return
         print('Sending notification...')
         result = ntfy.send_message(f'Washing done. Please hang your clothes to dry now. (battery {pct:.2f}%)')
         print(result)
@@ -124,7 +131,9 @@ class WashingMachine:
         if not homeassistant.is_configured():
             print('Home Assistant not configured (HA_URL and HA_TOKEN must both be set)')
             return
-        self.do_connect()
+        if not self.do_connect():
+            print('Skipping battery report: WiFi not connected')
+            return
         print('Reporting battery to Home Assistant...')
         try:
             homeassistant.report_battery(pct, voltage)
@@ -135,7 +144,9 @@ class WashingMachine:
         if not homeassistant.is_configured():
             print('Home Assistant not configured (HA_URL and HA_TOKEN must both be set)')
             return
-        self.do_connect()
+        if not self.do_connect():
+            print('Skipping wash event report: WiFi not connected')
+            return
         print('Reporting wash event to Home Assistant...')
         try:
             homeassistant.report_wash_event()
